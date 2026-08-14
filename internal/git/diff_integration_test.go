@@ -979,7 +979,7 @@ func TestBranchDiffRange_LimitsToLastNCommits(t *testing.T) {
 	r.Chdir()
 
 	// Depth 0 (full branch): 3 commits ahead, all three files.
-	diff, ahead, err := BranchDiffRange(DefaultContextLines, false, 0, 0)
+	diff, ahead, err := BranchDiffRange(DefaultContextLines, false, 0, 0, false)
 	require.NoError(t, err)
 	assert.Equal(t, 3, ahead)
 	paths := filePaths(diff)
@@ -988,7 +988,7 @@ func TestBranchDiffRange_LimitsToLastNCommits(t *testing.T) {
 	assert.Contains(t, paths, "three.go")
 
 	// Depth 1: only the last commit (three.go).
-	diff, ahead, err = BranchDiffRange(DefaultContextLines, false, 1, 0)
+	diff, ahead, err = BranchDiffRange(DefaultContextLines, false, 1, 0, false)
 	require.NoError(t, err)
 	assert.Equal(t, 3, ahead)
 	paths = filePaths(diff)
@@ -997,7 +997,7 @@ func TestBranchDiffRange_LimitsToLastNCommits(t *testing.T) {
 	assert.Contains(t, paths, "three.go")
 
 	// Depth 2: the last two commits (two.go, three.go).
-	diff, _, err = BranchDiffRange(DefaultContextLines, false, 2, 0)
+	diff, _, err = BranchDiffRange(DefaultContextLines, false, 2, 0, false)
 	require.NoError(t, err)
 	paths = filePaths(diff)
 	assert.NotContains(t, paths, "one.go")
@@ -1005,7 +1005,7 @@ func TestBranchDiffRange_LimitsToLastNCommits(t *testing.T) {
 	assert.Contains(t, paths, "three.go")
 
 	// Depth >= total clamps to the full branch.
-	diff, _, err = BranchDiffRange(DefaultContextLines, false, 99, 0)
+	diff, _, err = BranchDiffRange(DefaultContextLines, false, 99, 0, false)
 	require.NoError(t, err)
 	paths = filePaths(diff)
 	assert.Contains(t, paths, "one.go")
@@ -1032,7 +1032,7 @@ func TestBranchDiffRange_IncludesWorkingTree(t *testing.T) {
 	r.WriteFile("wip.go", "package main\n\nfunc wip() {}\n")
 	r.Chdir()
 
-	diff, ahead, err := BranchDiffRange(DefaultContextLines, false, 1, 0)
+	diff, ahead, err := BranchDiffRange(DefaultContextLines, false, 1, 0, false)
 	require.NoError(t, err)
 	assert.Equal(t, 2, ahead)
 	paths := filePaths(diff)
@@ -1063,7 +1063,7 @@ func TestBranchDiffRange_SkipIsolatesHistoricalCommit(t *testing.T) {
 	r.WriteFile("wip.go", "package main\n\nfunc wip() {}\n")
 	r.Chdir()
 
-	diff, ahead, err := BranchDiffRange(DefaultContextLines, false, 2, 1)
+	diff, ahead, err := BranchDiffRange(DefaultContextLines, false, 2, 1, false)
 	require.NoError(t, err)
 	assert.Equal(t, 3, ahead)
 	assert.Equal(t, []string{"two.go"}, filePaths(diff))
@@ -1072,7 +1072,7 @@ func TestBranchDiffRange_SkipIsolatesHistoricalCommit(t *testing.T) {
 	}
 
 	// Full start with skip: everything except the newest commit.
-	diff, _, err = BranchDiffRange(DefaultContextLines, false, 0, 1)
+	diff, _, err = BranchDiffRange(DefaultContextLines, false, 0, 1, false)
 	require.NoError(t, err)
 	paths := filePaths(diff)
 	assert.Contains(t, paths, "one.go")
@@ -1099,13 +1099,13 @@ func TestBranchDiffRange_InvalidSkipFallsBackToHEAD(t *testing.T) {
 	r.WriteFile("wip.go", "package main\n")
 	r.Chdir()
 
-	diff, _, err := BranchDiffRange(DefaultContextLines, false, 1, 1)
+	diff, _, err := BranchDiffRange(DefaultContextLines, false, 1, 1, false)
 	require.NoError(t, err)
 	paths := filePaths(diff)
 	assert.Contains(t, paths, "two.go")
 	assert.Contains(t, paths, "wip.go")
 
-	diff, _, err = BranchDiffRange(DefaultContextLines, false, 0, 5)
+	diff, _, err = BranchDiffRange(DefaultContextLines, false, 0, 5, false)
 	require.NoError(t, err)
 	paths = filePaths(diff)
 	assert.Contains(t, paths, "one.go")

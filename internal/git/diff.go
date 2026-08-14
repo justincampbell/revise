@@ -318,13 +318,13 @@ func resolveMergeBase() (string, error) {
 // This is the broadest view — committed + staged + unstaged + untracked.
 // On the default branch behind the remote, it shows the remote's changes.
 func BranchDiff(contextLines int) (*Diff, error) {
-	diff, _, err := branchDiff(contextLines, false, 0, 0)
+	diff, _, err := branchDiff(contextLines, false, 0, 0, false)
 	return diff, err
 }
 
 // BranchDiffOptions returns BranchDiff with optional whitespace ignoring.
 func BranchDiffOptions(contextLines int, hideWhitespace bool) (*Diff, error) {
-	diff, _, err := branchDiff(contextLines, hideWhitespace, 0, 0)
+	diff, _, err := branchDiff(contextLines, hideWhitespace, 0, 0, false)
 	return diff, err
 }
 
@@ -332,20 +332,26 @@ func BranchDiffOptions(contextLines int, hideWhitespace bool) (*Diff, error) {
 // depth sets the start: the last `depth` commits (<= 0 means the full branch,
 // from the merge-base). skip sets the end: HEAD~skip (<= 0 means HEAD). Working
 // tree changes are layered on top only when the range ends at HEAD. A skip that
-// would leave the range empty is ignored. It also returns the number of commits
-// the branch is ahead of the merge-base, so callers can bound the selection — 0
-// when there are no local commits ahead (e.g. on the default branch behind the
-// remote, where depth and skip do not apply).
-func BranchDiffRange(contextLines int, hideWhitespace bool, depth, skip int) (*Diff, int, error) {
-	return branchDiff(contextLines, hideWhitespace, depth, skip)
+// would leave the range empty is ignored. When overlap is true (and the range
+// ends at HEAD), files whose committed and working-tree edits touch the same
+// lines are collapsed to a single from→worktree diff (see composeOverlap); when
+// false, committed and working-tree hunks are stacked and tagged by source. It
+// also returns the number of commits the branch is ahead of the merge-base, so
+// callers can bound the selection — 0 when there are no local commits ahead
+// (e.g. on the default branch behind the remote, where depth and skip do not
+// apply).
+func BranchDiffRange(contextLines int, hideWhitespace bool, depth, skip int, overlap bool) (*Diff, int, error) {
+	return branchDiff(contextLines, hideWhitespace, depth, skip, overlap)
 }
 
 // branchDiff computes the committed range merged with working tree changes.
 // The committed range runs from the merge-base to HEAD, optionally shortened
 // by depth (start) and skip (end). The working tree diff runs concurrently with
-// the branch diff computation. Returns the diff and the number of commits ahead
+// the branch diff computation. When overlap is true, files edited both in
+// commits and in the working tree on the same lines are collapsed to a single
+// net diff instead of stacked. Returns the diff and the number of commits ahead
 // of the merge-base.
-func branchDiff(contextLines int, hideWhitespace bool, depth, skip int) (*Diff, int, error) {
+func branchDiff(contextLines int, hideWhitespace bool, depth, skip int, overlap bool) (*Diff, int, error) {
 	var wtDiff *Diff
 	var g errgroup.Group
 	startWorkingTree := func() {
@@ -376,10 +382,13 @@ func branchDiff(contextLines int, hideWhitespace bool, depth, skip int) (*Diff, 
 	var raw string
 	var commitsAhead int
 	to := "HEAD"
+	var from string
+	remoteCase := false
 	if mergeBase == head {
 		// merge-base == HEAD: we're on the default branch but the remote
 		// has different commits. Diff HEAD against the remote ref. There are
 		// no local commits ahead, so depth does not apply (commitsAhead == 0).
+		remoteCase = true
 		branch, err := DefaultBranch()
 		if err != nil {
 			_ = g.Wait()
@@ -397,7 +406,7 @@ func branchDiff(contextLines int, hideWhitespace bool, depth, skip int) (*Diff, 
 		}
 	} else {
 		commitsAhead = CommitsAhead(mergeBase)
-		from := branchFromRef(mergeBase, depth, commitsAhead)
+		from = branchFromRef(mergeBase, depth, commitsAhead)
 		to = branchToRef(depth, skip, commitsAhead)
 		raw, err = rawDiffBetween(from, to, contextLines, hideWhitespace)
 		if err != nil {
@@ -419,7 +428,13 @@ func branchDiff(contextLines int, hideWhitespace bool, depth, skip int) (*Diff, 
 		return nil, 0, err
 	}
 
-	diff.Files = composeBranch(diff.Files, wtDiff.Files)
+	// The remote-divergence case has no local commit layer to overlap with the
+	// working tree, so it always uses plain stacking.
+	if remoteCase || !overlap {
+		diff.Files = composeBranch(diff.Files, wtDiff.Files)
+	} else {
+		diff.Files = composeOverlap(diff.Files, wtDiff.Files, from, contextLines, hideWhitespace)
+	}
 	return diff, commitsAhead, nil
 }
 
