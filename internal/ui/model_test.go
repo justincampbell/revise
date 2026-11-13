@@ -1035,6 +1035,36 @@ func TestModelHardRefresh_NoOpInFileReviewMode(t *testing.T) {
 	assert.Nil(t, cmd)
 }
 
+func TestPatchReview_NeverReloadsOrSwitchesMode(t *testing.T) {
+	m := NewPatchReview(&git.Diff{Files: []git.FileDiff{
+		{Path: "a.go", Status: git.StatusModified},
+		{Path: "b.go", Status: git.StatusAdded},
+	}}, "/tmp/x.diff")
+	assert.Nil(t, m.Init())
+	assert.False(t, m.fullscreen, "a multi-file patch keeps the file list")
+	updated, _ := m.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
+	m = updated.(Model)
+	for _, key := range []string{"r", "w", "+", "0", "s", "u"} {
+		updated, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(key)})
+		m = updated.(Model)
+		assert.Nil(t, cmd, key)
+	}
+	updated, cmd := m.Update(tea.KeyMsg{Type: tea.KeyTab})
+	m = updated.(Model)
+	assert.Nil(t, cmd)
+	assert.Equal(t, ModeStaged, m.mode)
+	assert.Nil(t, m.requestRefresh())
+	assert.Nil(t, m.loadDiff())
+	m = sendKey(m, "j")
+	assert.Equal(t, "b.go", m.diffView.file.Path, "j moves through the patch's files")
+}
+
+func TestPatchReview_OneFileIsFullscreen(t *testing.T) {
+	m := NewPatchReview(&git.Diff{Files: []git.FileDiff{{Path: "a.go"}}}, "x.patch")
+	assert.True(t, m.fullscreen)
+	assert.Equal(t, focusDiffView, m.focus)
+}
+
 func TestModelReportIssue_WorksFromDiffView(t *testing.T) {
 	m := makeModel("a.go")
 	m = sendKey(m, "l") // focus diff

@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- `revise <file>` reviews a patch (`.diff`, `.patch`, or a file that opens like one, git format or plain `diff -u`) as the diff it holds, with the file list, comments, `--brief`, and `--verdict`, and no repo needed, so a script or agent can hand you any change to review
+
 ## [0.8.0] - 2026-11-10
 
 ### Added

@@ -205,12 +205,12 @@ func (o reviewOptions) apply(m ui.Model) ui.Model {
 }
 
 func runFileReview(filePath string, outputPath string, devMode bool, opts reviewOptions) {
-	diff, err := buildFileDiff(filePath)
+	m, err := fileReviewModel(filePath)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
 		os.Exit(1)
 	}
-	m := opts.apply(ui.NewFileReview(diff, filePath))
+	m = opts.apply(m)
 	p := tea.NewProgram(m, tea.WithAltScreen(), tea.WithMouseCellMotion(), tea.WithOutput(ttyOut))
 	finalModel, err := runProgram(p, devMode)
 	if err != nil {
@@ -288,6 +288,28 @@ func writeComments(m ui.Model, outputPath string) {
 		return
 	}
 	fmt.Print(text)
+}
+
+// fileReviewModel reviews a patch (.diff, .patch, or anything that opens
+// like one) as the diff it holds, and any other file as all-new lines.
+func fileReviewModel(filePath string) (ui.Model, error) {
+	data, err := os.ReadFile(filePath)
+	if err != nil {
+		return ui.Model{}, err
+	}
+	ext := strings.ToLower(filepath.Ext(filePath))
+	if ext == ".diff" || ext == ".patch" || git.LooksLikePatch(string(data)) {
+		diff := git.ParsePatch(string(data))
+		if len(diff.Files) == 0 {
+			return ui.Model{}, fmt.Errorf("%s: no files in the patch", filePath)
+		}
+		return ui.NewPatchReview(diff, filePath), nil
+	}
+	diff, err := buildFileDiff(filePath)
+	if err != nil {
+		return ui.Model{}, err
+	}
+	return ui.NewFileReview(diff, filePath), nil
 }
 
 // buildFileDiff reads a file and returns a synthetic Diff for file review mode.

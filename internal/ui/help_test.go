@@ -7,6 +7,22 @@ import (
 	"github.com/stretchr/testify/assert"
 )
 
+func TestPatchBindingGroups_KeepFileNavigationDropLiveRepoKeys(t *testing.T) {
+	var keys []string
+	for _, g := range PatchBindingGroups() {
+		for _, b := range g.Bindings {
+			keys = append(keys, g.Name+":"+b.Key)
+		}
+	}
+	all := strings.Join(keys, "|")
+	for _, want := range []string{"General:n/N", "General:f", "File List:j/k, ↑/↓", "Diff View:Enter/c"} {
+		assert.Contains(t, all, want)
+	}
+	for _, gone := range []string{"General:Tab/S-Tab", "General:r", "File List:s", "Diff View:+/-", "Diff View:w"} {
+		assert.NotContains(t, keys, gone)
+	}
+}
+
 func TestPadRight_ASCII(t *testing.T) {
 	assert.Equal(t, "abc   ", padRight("abc", 6))
 }

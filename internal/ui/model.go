@@ -197,6 +197,7 @@ type Model struct {
 
 	fileReviewMode bool   // true when reviewing a file (not a git diff)
 	fileReviewPath string // filename shown in status bar
+	staticDiff     bool   // a patch file: the file list works, git never reloads it
 
 	brief           []string // --brief markdown lines, shown above the panes
 	briefExpanded   bool
@@ -210,6 +211,22 @@ type Model struct {
 	reviewInput       textarea.Model
 	verdict           Verdict
 	reviewComment     string
+}
+
+// NewPatchReview creates a Model for reviewing a patch file: the diff it
+// holds, with the file list, and no git behind it to refresh, stage, or
+// switch modes against.
+func NewPatchReview(diff *git.Diff, patchPath string) Model {
+	m := New(diff, false)
+	m.staticDiff = true
+	m.fileReviewPath = patchPath
+	m.mode = ModeStaged
+	m.noCommits = false
+	if len(diff.Files) == 1 {
+		m.fullscreen = true
+		m.focus = focusDiffView
+	}
+	return m
 }
 
 // NewFileReview creates a Model for reviewing a file (not a git diff).
@@ -334,7 +351,7 @@ func (m Model) WithDebug(debug bool) Model {
 }
 
 func (m Model) Init() tea.Cmd {
-	if m.fileReviewMode {
+	if m.fileReviewMode || m.staticDiff {
 		return nil
 	}
 	// Schedule the first auto-refresh tick. pollGen=0 so a fresh tick
@@ -514,7 +531,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 		// Git-only keys — no-op in file review mode
 		case "tab", "shift+tab", "w", "+", "=", "-", "_", "0":
-			if m.fileReviewMode {
+			if m.fileReviewMode || m.staticDiff {
 				return m, nil
 			}
 			switch msg.String() {
@@ -585,7 +602,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// Hard refresh — reload diff regardless of fingerprint, so the user
 		// has an escape hatch when auto-refresh hasn't picked up a change.
 		case "r":
-			if m.fileReviewMode {
+			if m.fileReviewMode || m.staticDiff {
 				return m, nil
 			}
 			m.statusMsg = "Refreshing…"
@@ -730,6 +747,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return m, nil
 			}
 			if msg.Y == m.height-1 {
+				if m.staticDiff {
+					return m, nil
+				}
 				if mode := m.sliderModeAt(msg.X); mode >= 0 && mode != m.mode && m.modeAvailable(mode) {
 					m.mode = mode
 					m.modeExplicitlySet = true
@@ -1049,7 +1069,7 @@ func (m Model) updateFileList(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.focus = focusDiffView
 	// Git-only keys — no-op in file review mode
 	case "s", "S", "u", "U", "D":
-		if m.fileReviewMode {
+		if m.fileReviewMode || m.staticDiff {
 			return m, nil
 		}
 		switch msg.String() {
@@ -1102,7 +1122,7 @@ func (m Model) updateDiffView(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.deleteCommentAtCursor()
 	// Git-only keys — no-op in file review mode
 	case "s", "u", "D", "S", "U":
-		if m.fileReviewMode {
+		if m.fileReviewMode || m.staticDiff {
 			return m, nil
 		}
 		switch msg.String() {
@@ -1790,7 +1810,7 @@ func (m *Model) adjustBranchEnd(key string) bool {
 // Returns nil when an in-flight poll is already running — its result
 // will reschedule the next tick, so a duplicate request is redundant.
 func (m *Model) requestRefresh() tea.Cmd {
-	if m.polling {
+	if m.polling || m.staticDiff {
 		return nil
 	}
 	m.pollGen++
@@ -1838,6 +1858,9 @@ func (m *Model) loadDiffFromPoll() tea.Cmd {
 }
 
 func (m *Model) loadDiffWithOptions(fromPoll bool) tea.Cmd {
+	if m.staticDiff {
+		return nil
+	}
 	mode := m.mode
 	ctx := m.contextLines
 	hideWS := m.hideWhitespace
@@ -2143,7 +2166,7 @@ func (m Model) View() string {
 	debugStrip := m.renderDebugStrip()
 
 	slider := m.renderModeSlider()
-	if m.fileReviewMode {
+	if m.fileReviewMode || m.staticDiff {
 		slider = m.fileReviewPath
 	}
 
@@ -2178,6 +2201,8 @@ func (m Model) View() string {
 		var helpBindings []BindingGroup
 		if m.fileReviewMode {
 			helpBindings = FileReviewBindingGroups()
+		} else if m.staticDiff {
+			helpBindings = PatchBindingGroups()
 		}
 		screen = overlayCenter(screen, renderHelp(m.width, m.height, m.helpScroll, helpBindings), m.width, m.height)
 	}

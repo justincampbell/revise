@@ -66,6 +66,17 @@ Source is syntax-highlighted by file type. Markdown gets bold headings, inline `
 
 Comments are also output on exit in normal git diff mode.
 
+### Patch Review
+
+A patch file is reviewed as the diff it holds, outside any repo:
+
+```sh
+revise change.diff
+git diff main > /tmp/x.diff && revise --brief brief.md --verdict /tmp/x.diff
+```
+
+A file ending in `.diff` or `.patch`, or one that opens with `diff --git` or a `---`/`+++`/`@@` header, opens as a patch. Plain `diff -u` output works as well as git's format. The file list, file navigation, comments, marks, search, `--brief`, and `--verdict` work as in diff mode; refreshing, changing context or whitespace, switching modes, and staging do not, since there is no repo behind it.
+
 ### Reviewing on behalf of a caller
 
 When a script or agent launches revise for someone else's review, two flags (both work in diff and file review mode, and must come before any file argument) give it more structure:
@@ -98,7 +109,7 @@ If the branch changed between runs, each saved comment follows its line's conten
 
 | Command | Description |
 |---------|-------------|
-| `revise <file>` | Review a file with comments |
+| `revise <file>` | Review a file with comments, or a patch file as its diff |
 | `revise setup-cache` | Enable git's `core.untrackedCache` for faster refreshes |
 | `revise styles` | Show file status color matrix for all staging states |
 | `revise update [--pre]` | Update to the latest version |
