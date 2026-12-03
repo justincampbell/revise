@@ -126,6 +126,7 @@ Press `?` inside revise to see the help overlay.
 | `Tab` / `Shift+Tab` | Cycle diff mode |
 | `<` / `>` | Move start of commit range back / forward (Branch mode) |
 | `,` / `.` | Move end of commit range back / forward (Branch mode) |
+| `t` | Toggle tree view in file list |
 | `f` | Toggle fullscreen diff |
 | `Esc` | Back to file list |
 | `b` | Toggle brief panel (`--brief`) |

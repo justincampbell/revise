@@ -2,6 +2,7 @@ package ui
 
 import (
 	"fmt"
+	"sort"
 	"strings"
 
 	"charm.land/lipgloss/v2"
@@ -17,6 +18,7 @@ type fileListModel struct {
 	offset   int // scroll offset
 	comments comments
 	marks    marks
+	treeView bool
 
 	// Branch-mode commit list, rendered as a section above the files.
 	commits     []git.CommitInfo // newest first
@@ -36,28 +38,85 @@ func newFileListModel(files []git.FileDiff) fileListModel {
 	}
 }
 
-func (m *fileListModel) moveUp() {
-	if m.cursor > 0 {
-		m.cursor--
-		m.ensureVisible()
-	}
+// fileRow is one row of the file list: a file, or a directory header in tree
+// view.
+type fileRow struct {
+	name    string
+	depth   int
+	fileIdx int // -1 for directory headers
 }
 
-func (m *fileListModel) moveDown() {
-	if m.cursor < len(m.files)-1 {
-		m.cursor++
-		m.ensureVisible()
+func (r fileRow) isDir() bool { return r.fileIdx < 0 }
+
+func (m fileListModel) rows() []fileRow {
+	if m.treeView {
+		return buildTreeRows(m.files)
+	}
+	rows := make([]fileRow, len(m.files))
+	for i, f := range m.files {
+		rows[i] = fileRow{name: f.Path, fileIdx: i}
+	}
+	return rows
+}
+
+func rowOfFile(rows []fileRow, fileIdx int) int {
+	for i, r := range rows {
+		if r.fileIdx == fileIdx {
+			return i
+		}
+	}
+	return 0
+}
+
+func (m *fileListModel) toggleTreeView() {
+	m.treeView = !m.treeView
+	m.ensureVisible()
+}
+
+func (m *fileListModel) moveUp()   { m.step(-1) }
+func (m *fileListModel) moveDown() { m.step(+1) }
+
+// step moves to the next file in display order, skipping directory headers.
+func (m *fileListModel) step(dir int) {
+	rows := m.rows()
+	for i := rowOfFile(rows, m.cursor) + dir; i >= 0 && i < len(rows); i += dir {
+		if !rows[i].isDir() {
+			m.cursor = rows[i].fileIdx
+			m.ensureVisible()
+			return
+		}
 	}
 }
 
 func (m *fileListModel) ensureVisible() {
+	rows := m.rows()
 	viewHeight := m.viewHeight()
-	if m.cursor < m.offset {
-		m.offset = m.cursor
+	row := rowOfFile(rows, m.cursor)
+	top := row
+	for top > 0 && rows[top-1].isDir() {
+		top--
 	}
-	if m.cursor >= m.offset+viewHeight {
-		m.offset = m.cursor - viewHeight + 1
+	if row < m.offset {
+		m.offset = max(top, row-viewHeight+1)
 	}
+	if row >= m.offset+viewHeight {
+		m.offset = row - viewHeight + 1
+	}
+}
+
+// fileAtRow maps a pane content row (0 = first row below the top border) to a
+// file index. Commit-section rows and directory headers map to no file.
+func (m fileListModel) fileAtRow(y int) (int, bool) {
+	y -= m.commitsSectionHeight()
+	if y < 0 {
+		return 0, false
+	}
+	rows := m.rows()
+	i := m.offset + y
+	if i >= len(rows) || rows[i].isDir() {
+		return 0, false
+	}
+	return rows[i].fileIdx, true
 }
 
 func (m *fileListModel) viewHeight() int {
@@ -149,37 +208,11 @@ func (m fileListModel) render(focused bool, modeSlider string) string {
 	if len(m.files) == 0 {
 		lines = append(lines, unselectedStyle.Render("No changes"))
 	} else {
-		viewHeight := m.viewHeight()
-		end := m.offset + viewHeight
-		if end > len(m.files) {
-			end = len(m.files)
-		}
-
-		for i := m.offset; i < end; i++ {
-			f := m.files[i]
-			status := statusIndicator(f.Status, fileStagingSources(f))
-			commentCount := m.comments.countForFile(f.Path)
-			markCount := m.marks.countForFile(f.Path)
-			commentSuffix := ""
-			markSuffix := ""
-			if commentCount > 0 {
-				commentSuffix = fmt.Sprintf(" (%d)", commentCount)
-			}
-			if markCount > 0 {
-				markSuffix = fmt.Sprintf(" (%d)", markCount)
-			}
-			suffixLen := len(commentSuffix) + len(markSuffix)
-			name := truncate(f.Path, m.width-5-suffixLen)
-
-			var row string
-			if i == m.cursor {
-				prefix := "▸ "
-				row = selectedStyle.Render(prefix) + status + selectedStyle.Render(" "+name) + commentCountStyle.Render(commentSuffix) + markCountStyle.Render(markSuffix)
-			} else {
-				prefix := "  "
-				row = unselectedStyle.Render(prefix) + status + unselectedStyle.Render(" "+name) + commentCountStyle.Render(commentSuffix) + markCountStyle.Render(markSuffix)
-			}
-			lines = append(lines, ansi.Truncate(row, innerWidth, ""))
+		rows := m.rows()
+		start := min(m.offset, len(rows))
+		end := min(start+m.viewHeight(), len(rows))
+		for _, r := range rows[start:end] {
+			lines = append(lines, ansi.Truncate(m.renderRow(r), innerWidth, ""))
 		}
 	}
 
@@ -189,6 +222,34 @@ func (m fileListModel) render(focused bool, modeSlider string) string {
 
 	rendered = setBorderTitleCentered(rendered, modeSlider, focused)
 	return rendered
+}
+
+func (m fileListModel) renderRow(r fileRow) string {
+	indent := strings.Repeat("  ", r.depth)
+	if r.isDir() {
+		return unselectedStyle.Render("  " + indent + r.name)
+	}
+
+	f := m.files[r.fileIdx]
+	status := statusIndicator(f.Status, fileStagingSources(f))
+	commentCount := m.comments.countForFile(f.Path)
+	markCount := m.marks.countForFile(f.Path)
+	commentSuffix := ""
+	markSuffix := ""
+	if commentCount > 0 {
+		commentSuffix = fmt.Sprintf(" (%d)", commentCount)
+	}
+	if markCount > 0 {
+		markSuffix = fmt.Sprintf(" (%d)", markCount)
+	}
+	suffixLen := len(commentSuffix) + len(markSuffix)
+	name := truncate(r.name, m.width-5-len(indent)-suffixLen)
+
+	prefix, style := "  ", unselectedStyle
+	if r.fileIdx == m.cursor {
+		prefix, style = "▸ ", selectedStyle
+	}
+	return style.Render(prefix+indent) + status + style.Render(" "+name) + commentCountStyle.Render(commentSuffix) + markCountStyle.Render(markSuffix)
 }
 
 // renderCommitsLines builds the Branch-mode "Commits" section: a header, one
@@ -369,6 +430,52 @@ func truncate(s string, maxLen int) string {
 		return s[:maxLen]
 	}
 	return "…" + s[len(s)-maxLen+1:]
+}
+
+// buildTreeRows groups files by directory, emitting a header row per directory
+// and sorting directories before files at every level.
+func buildTreeRows(files []git.FileDiff) []fileRow {
+	order := make([]int, len(files))
+	for i := range order {
+		order[i] = i
+	}
+	sort.SliceStable(order, func(a, b int) bool {
+		return treePathLess(files[order[a]].Path, files[order[b]].Path)
+	})
+
+	var rows []fileRow
+	var openDirs []string
+	for _, idx := range order {
+		parts := strings.Split(files[idx].Path, "/")
+		dirs := parts[:len(parts)-1]
+
+		common := 0
+		for common < len(openDirs) && common < len(dirs) && openDirs[common] == dirs[common] {
+			common++
+		}
+		for d := common; d < len(dirs); d++ {
+			rows = append(rows, fileRow{name: dirs[d] + "/", depth: d, fileIdx: -1})
+		}
+		openDirs = dirs
+
+		rows = append(rows, fileRow{name: parts[len(parts)-1], depth: len(dirs), fileIdx: idx})
+	}
+	return rows
+}
+
+func treePathLess(a, b string) bool {
+	as, bs := strings.Split(a, "/"), strings.Split(b, "/")
+	for i := 0; i < len(as) && i < len(bs); i++ {
+		if as[i] == bs[i] {
+			continue
+		}
+		aDir, bDir := i < len(as)-1, i < len(bs)-1
+		if aDir != bDir {
+			return aDir
+		}
+		return as[i] < bs[i]
+	}
+	return len(as) < len(bs)
 }
 
 func renderPaneChangeSummary(added, removed int) string {

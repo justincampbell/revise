@@ -23,6 +23,7 @@ var allBindings = []BindingGroup{
 		{Key: "Tab/S-Tab", Desc: "Cycle diff mode", GitOnly: true},
 		{Key: "</>", Desc: "Move start of commit range (Branch mode)", GitOnly: true},
 		{Key: ",/.", Desc: "Move end of commit range (Branch mode)", GitOnly: true},
+		{Key: "t", Desc: "Toggle tree view in file list", GitOnly: true},
 		{Key: "f", Desc: "Toggle fullscreen diff", GitOnly: true},
 		{Key: "Esc", Desc: "Back to file list", GitOnly: true},
 		{Key: "r", Desc: "Force refresh diff", GitOnly: true},

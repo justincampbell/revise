@@ -395,3 +395,185 @@ func TestCommitsSection_CappedWindowShowsInScopeCommits(t *testing.T) {
 	assert.Equal(t, 1, inScope)
 	assert.Contains(t, ansi.Strip(lines[5]), "more")
 }
+
+func TestBuildTreeRows_Empty(t *testing.T) {
+	assert.Empty(t, buildTreeRows(nil))
+}
+
+func TestBuildTreeRows_RootOnlyFiles(t *testing.T) {
+	rows := buildTreeRows(makeFiles("a.go", "b.go"))
+	assert.Equal(t, []fileRow{
+		{name: "a.go", depth: 0, fileIdx: 0},
+		{name: "b.go", depth: 0, fileIdx: 1},
+	}, rows)
+}
+
+func TestBuildTreeRows_NestedFiles(t *testing.T) {
+	rows := buildTreeRows(makeFiles(
+		"internal/git/apply.go",
+		"internal/git/parse.go",
+		"internal/ui/model.go",
+		"main.go",
+	))
+	assert.Equal(t, []fileRow{
+		{name: "internal/", depth: 0, fileIdx: -1},
+		{name: "git/", depth: 1, fileIdx: -1},
+		{name: "apply.go", depth: 2, fileIdx: 0},
+		{name: "parse.go", depth: 2, fileIdx: 1},
+		{name: "ui/", depth: 1, fileIdx: -1},
+		{name: "model.go", depth: 2, fileIdx: 2},
+		{name: "main.go", depth: 0, fileIdx: 3},
+	}, rows)
+}
+
+// Diff files arrive unsorted (working-tree and untracked paths are appended),
+// so the tree sorts them to keep each directory in one group.
+func TestBuildTreeRows_GroupsUnsortedFiles(t *testing.T) {
+	rows := buildTreeRows(makeFiles("cmd/b.go", "README.md", "cmd/a.go"))
+	assert.Equal(t, []fileRow{
+		{name: "cmd/", depth: 0, fileIdx: -1},
+		{name: "a.go", depth: 1, fileIdx: 2},
+		{name: "b.go", depth: 1, fileIdx: 0},
+		{name: "README.md", depth: 0, fileIdx: 1},
+	}, rows)
+}
+
+func TestBuildTreeRows_DirectoriesBeforeFiles(t *testing.T) {
+	rows := buildTreeRows(makeFiles("internal/z.go", "internal/git/a.go"))
+	assert.Equal(t, []fileRow{
+		{name: "internal/", depth: 0, fileIdx: -1},
+		{name: "git/", depth: 1, fileIdx: -1},
+		{name: "a.go", depth: 2, fileIdx: 1},
+		{name: "z.go", depth: 1, fileIdx: 0},
+	}, rows)
+}
+
+func TestFileListToggleTreeView(t *testing.T) {
+	m := newFileListModel(makeFiles("a.go"))
+	assert.False(t, m.treeView)
+	m.toggleTreeView()
+	assert.True(t, m.treeView)
+	m.toggleTreeView()
+	assert.False(t, m.treeView)
+}
+
+func TestFileListTreeView_NavigatesInDisplayOrder(t *testing.T) {
+	// Tree order: pkg/, pkg/a.go (1), z.go (0)
+	m := newFileListModel(makeFiles("z.go", "pkg/a.go"))
+	m.height = 10
+	m.toggleTreeView()
+
+	m.moveDown()
+	assert.Equal(t, 0, m.cursor, "z.go is last in the tree, so down clamps")
+	m.moveUp()
+	assert.Equal(t, 1, m.cursor, "up skips nothing but the directory header")
+	m.moveUp()
+	assert.Equal(t, 1, m.cursor, "the header above the first file is not selectable")
+	m.moveDown()
+	assert.Equal(t, 0, m.cursor)
+}
+
+func TestFileListTreeView_ScrollsByRowAndRevealsHeaders(t *testing.T) {
+	m := newFileListModel(makeFiles("a/b/1.go", "a/b/2.go", "a/b/3.go", "a/b/4.go"))
+	m.height = 3
+	m.toggleTreeView() // rows: a/, b/, 1, 2, 3, 4
+
+	for range 3 {
+		m.moveDown()
+	}
+	assert.Equal(t, 3, m.cursor)
+	assert.Equal(t, 3, m.offset, "row 5 is the last of a 3-row viewport")
+
+	for range 3 {
+		m.moveUp()
+	}
+	assert.Equal(t, 0, m.cursor)
+	assert.Equal(t, 0, m.offset, "scrolling back to the first file reveals its directory headers")
+}
+
+func TestFileListToggleTreeView_KeepsSelectionVisible(t *testing.T) {
+	m := newFileListModel(makeFiles("a/1.go", "a/2.go", "a/3.go"))
+	m.height = 3
+	m.cursor = 2
+	m.ensureVisible()
+	require.Equal(t, 0, m.offset)
+
+	m.toggleTreeView() // rows: a/, 1, 2, 3 — the cursor's row moves to 3
+	assert.Equal(t, 1, m.offset)
+}
+
+func TestFileListFileAtRow_Flat(t *testing.T) {
+	m := newFileListModel(makeFiles("a.go", "b.go"))
+	m.height = 10
+
+	i, ok := m.fileAtRow(1)
+	assert.True(t, ok)
+	assert.Equal(t, 1, i)
+
+	_, ok = m.fileAtRow(2)
+	assert.False(t, ok, "below the last file")
+	_, ok = m.fileAtRow(-1)
+	assert.False(t, ok)
+}
+
+func TestFileListFileAtRow_TreeSkipsDirectories(t *testing.T) {
+	m := newFileListModel(makeFiles("z.go", "pkg/a.go"))
+	m.height = 10
+	m.toggleTreeView() // rows: pkg/, a.go (1), z.go (0)
+
+	_, ok := m.fileAtRow(0)
+	assert.False(t, ok, "directory header")
+
+	i, ok := m.fileAtRow(1)
+	assert.True(t, ok)
+	assert.Equal(t, 1, i)
+
+	i, ok = m.fileAtRow(2)
+	assert.True(t, ok)
+	assert.Equal(t, 0, i)
+}
+
+func TestFileListFileAtRow_AccountsForOffset(t *testing.T) {
+	m := newFileListModel(makeFiles("a.go", "b.go", "c.go"))
+	m.offset = 1
+	m.height = 10
+
+	i, ok := m.fileAtRow(0)
+	assert.True(t, ok)
+	assert.Equal(t, 1, i)
+}
+
+func TestFileListFileAtRow_SkipsCommitsSection(t *testing.T) {
+	m := fileListModel{files: makeFiles("a.go", "b.go"), height: 20, width: 30, showCommits: true, commits: commitList(2)}
+	section := m.commitsSectionHeight()
+	require.Equal(t, 4, section)
+
+	_, ok := m.fileAtRow(section - 1)
+	assert.False(t, ok, "a click on the commits separator selects nothing")
+
+	i, ok := m.fileAtRow(section + 1)
+	assert.True(t, ok)
+	assert.Equal(t, 1, i)
+}
+
+func TestFileListRender_Tree(t *testing.T) {
+	m := newFileListModel(makeFiles("pkg/a.go", "main.go"))
+	m.width = 30
+	m.height = 10
+	m.toggleTreeView()
+
+	out := ansi.Strip(m.render(true, ""))
+	assert.Contains(t, out, "  pkg/")
+	assert.Contains(t, out, "▸   M a.go")
+	assert.Contains(t, out, "  M main.go")
+}
+
+func TestFileListRender_TreeBelowCommitsSection(t *testing.T) {
+	m := fileListModel{files: makeFiles("pkg/a.go"), height: 20, width: 40, showCommits: true, commits: commitList(2), comments: make(comments)}
+	m.toggleTreeView()
+
+	lines := strings.Split(ansi.Strip(m.render(true, "")), "\n")
+	section := m.commitsSectionHeight()
+	assert.Contains(t, lines[1+section], "pkg/", "first row after the top border and commit section")
+	assert.Contains(t, lines[2+section], "a.go")
+}
