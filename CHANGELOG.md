@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- `t` toggles a tree view of the file list that groups changed files under their directories. Navigation, `n` / `N`, mouse clicks, and scrolling follow the tree order, and the setting survives diff refreshes (#3)
+
+### Fixed
+
+- Clicking a file while the Branch-mode commit list is showing now selects the file you clicked. Before, the click ignored the commit list's height and selected a file further down, or nothing
+
 ## [0.8.0] - 2026-11-10
 
 ### Added

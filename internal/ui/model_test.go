@@ -2478,3 +2478,79 @@ func TestModelComment_LongCommentGrowsInputBox(t *testing.T) {
 	assert.Greater(t, m.diffView.inputBoxHeight(), 3)
 	assert.Contains(t, ansi.Strip(m.diffView.render(true, 3, false)), "end of the box")
 }
+
+func TestModelT_TogglesTreeView(t *testing.T) {
+	m := makeModel("internal/a.go", "internal/b.go")
+	m = sendKey(m, "t")
+	assert.True(t, m.fileList.treeView)
+	m = sendKey(m, "t")
+	assert.False(t, m.fileList.treeView)
+}
+
+func TestModelT_WorksFromDiffView(t *testing.T) {
+	m := makeModel("internal/a.go")
+	m = sendKey(m, "l")
+	m = sendKey(m, "t")
+	assert.True(t, m.fileList.treeView)
+}
+
+func TestModelT_KeepsSelectedFile(t *testing.T) {
+	m := makeModel("z.go", "pkg/a.go")
+	m = sendKey(m, "t")
+	require.NotNil(t, m.fileList.selectedFile())
+	assert.Equal(t, "z.go", m.fileList.selectedFile().Path)
+}
+
+func TestModelT_NoOpInFileReviewMode(t *testing.T) {
+	m := NewFileReview(&git.Diff{Files: []git.FileDiff{{Path: "notes.md"}}}, "notes.md")
+	m = sendKey(m, "t")
+	assert.False(t, m.fileList.treeView)
+}
+
+func TestModelTreeView_NextFileFollowsTreeOrder(t *testing.T) {
+	m := makeModel("z.go", "pkg/a.go")
+	m = sendKey(m, "t")
+	m = sendKey(m, "N")
+	assert.Equal(t, "pkg/a.go", m.diffView.file.Path)
+}
+
+func TestModelTreeView_SurvivesDiffReload(t *testing.T) {
+	m := makeModel("pkg/a.go", "main.go")
+	m = sendKey(m, "t")
+
+	updated, _ := m.Update(diffLoadedMsg{diff: &git.Diff{Files: makeFiles("pkg/a.go", "main.go")}})
+	m = updated.(Model)
+	assert.True(t, m.fileList.treeView)
+}
+
+func clickFileListRow(m Model, row int) Model {
+	updated, _ := m.Update(tea.MouseMsg{X: 5, Y: 1 + row, Button: tea.MouseButtonLeft, Action: tea.MouseActionPress})
+	return updated.(Model)
+}
+
+func TestModelTreeView_ClickSelectsFile(t *testing.T) {
+	m := makeModel("z.go", "pkg/a.go") // tree rows: pkg/, a.go, z.go
+	m = sendKey(m, "t")
+
+	m = clickFileListRow(m, 1)
+	assert.Equal(t, 1, m.fileList.cursor)
+
+	m = clickFileListRow(m, 0)
+	assert.Equal(t, 1, m.fileList.cursor, "clicking a directory header is a no-op")
+
+	m = clickFileListRow(m, 2)
+	assert.Equal(t, 0, m.fileList.cursor)
+}
+
+func TestModelClickFileList_BelowCommitsSection(t *testing.T) {
+	m := makeModel("a.go", "b.go")
+	m.mode = ModeBranch
+	m.branchDepth = 1
+	updated, _ := m.Update(branchCommitsMsg{commits: commitsN(3)})
+	m = updated.(Model)
+	section := m.fileList.commitsSectionHeight()
+	require.Positive(t, section)
+
+	m = clickFileListRow(m, section+1)
+	assert.Equal(t, 1, m.fileList.cursor)
+}

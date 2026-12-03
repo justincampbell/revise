@@ -492,6 +492,12 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.focus = focusFileList
 			return m, nil
 
+		case "t":
+			if !m.fileReviewMode {
+				m.fileList.toggleTreeView()
+			}
+			return m, nil
+
 		case "f", "esc":
 			if m.fileReviewMode {
 				return m, nil
@@ -740,8 +746,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if !m.mouseFocusDiff(msg) {
 				// border (1) = 1 line before file entries
 				if !m.commentInputActive {
-					idx := msg.Y - 1 - m.briefHeight() + m.fileList.offset
-					if idx >= 0 && idx < len(m.fileList.files) {
+					if idx, ok := m.fileList.fileAtRow(msg.Y - 1 - m.briefHeight()); ok {
 						m.fileList.cursor = idx
 						m.syncSelectedFile()
 					}
@@ -845,9 +850,11 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if f := m.fileList.selectedFile(); f != nil {
 			selectedPath = f.Path
 		}
+		treeView := m.fileList.treeView
 		m.fileList = newFileListModel(m.diff.Files)
 		m.fileList.comments = m.comments
 		m.fileList.marks = m.marks
+		m.fileList.treeView = treeView
 		m.syncBranchCommits()
 		m.updateLayout()
 		// Re-select the same file if it still exists, otherwise
@@ -869,6 +876,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.fileList.cursor = prevCursor
 			}
 		}
+		m.fileList.ensureVisible()
 		if msg.fromPoll {
 			// Preserve scroll position on auto-refresh.
 			savedCursor := m.diffView.cursor

@@ -135,7 +135,7 @@ internal/
     update_test.go             # integration tests (skipped in short mode)
   ui/
     model.go                   # root Bubbletea model, layout, input routing
-    filelist.go                # left panel: file list
+    filelist.go                # left panel: file list (flat or tree), Branch-mode commits section
     diffview.go                # right panel: diff renderer + scroll
     keys.go                    # keyboard binding definitions (single source of truth)
     styles.go                  # all Lipgloss styles, NO_COLOR support
@@ -152,7 +152,7 @@ internal/
     textbox.go                 # soft-wrapping free-text input (comment + review boxes), asTyped burst guard
     textbox_test.go            # wrap/grow, newline flattening, multi-rune burst tests
     model_test.go              # model key routing tests
-    filelist_test.go           # navigation and truncate tests
+    filelist_test.go           # navigation, truncate, tree view, and click-row mapping tests
     diffview_test.go           # scroll logic and gutter format tests
     border_snapshot_test.go    # golden tests for pane border composition
     help_test.go               # help overlay, padRight, pluralize tests
@@ -208,6 +208,17 @@ While filtering (Branch mode, `branchDepth != 0 || branchSkip != 0`), a "Commits
 - `syncBranchCommits` pushes the list + `branchDepth` + `branchSkip` + the `showCommits` flag into `fileListModel`; it's called on load, on startup priming, and immediately on a range key (so the highlight moves before the reload completes).
 - Rendering lives in `filelist.go` (`renderCommitsLines`/`renderCommitRow`, manual TDD per the UI-rendering rule, but the geometry — `effectiveDepth`/`commitRowsShown`/`commitsSectionHeight`/`viewHeight` — and `commitRangeLabel` are unit-tested). The section is a range header (`commitRangeLabel`, capitalized) + one row per commit (`●` in scope, `·` excluded/dim) + separator. `viewHeight()` subtracts `commitsSectionHeight()` so the file viewport and all scroll math shrink to make room. Rows are capped (`commitsMinFileRows` reserve) with a `… +N more` summary when a short pane can't show every commit; when the in-scope range doesn't fit from the top, the visible window starts at the range's end (`branchSkip`) so selected commits deep in history stay visible.
 
+### File List Tree View
+
+`t` toggles `fileListModel.treeView` (#3). It is GitOnly, since file review mode has no file list.
+
+- Everything in the file list works on `rows()`, a `[]fileRow` (`name`, `depth`, `fileIdx`, where `fileIdx == -1` marks a directory header). Flat mode returns one row per file. Tree mode returns `buildTreeRows(files)`. Rendering, `ensureVisible`, `step` (j/k, `n`/`N`, wheel), and `fileAtRow` (click) all index into the same rows, so the two modes share one code path.
+- `cursor` stays a **file index** into `files`, so `selectedFile`, the diff view, staging, and comments don't depend on the mode. `offset` is a **row index**.
+- Diff files are not path-sorted: working-tree and untracked paths are appended after branch files. `buildTreeRows` sorts with `treePathLess` (directories before files at each level) so each directory forms a single group. j/k therefore move in tree order, not `files` order.
+- Rows are recomputed on demand rather than cached, because tests build `fileListModel` literals and render uses a value receiver.
+- The commits section sits above the rows and is accounted for only through `viewHeight()` and `fileAtRow`. The tree doesn't touch it.
+- When scrolling up, `ensureVisible` also brings a file's directory headers into view. `treeView` survives the file-list rebuild on every `diffLoadedMsg`, which then calls `ensureVisible` so the reselected file stays on screen.
+
 ### UI Layout
 
 - Fixed file list width: 30 chars (or `width/3` on narrow terminals < 80 cols)
@@ -257,7 +268,7 @@ Bubbletea maps the Escape key to the string `"esc"` (not `"escape"`) — use `ca
 ### Mouse Support
 
 - Scroll wheel up/down: scrolls whichever panel the cursor is over (help overlay intercepts scroll when visible)
-- Left click on file list: selects the file at that row (accounts for border + header offset)
+- Left click on file list: `fileAtRow` maps the row to a file, accounting for the top border, the brief, the commits section, the scroll offset, and tree directory headers (which select nothing)
 - Panel detection uses X position relative to file list width
 
 ### Comment Persistence
