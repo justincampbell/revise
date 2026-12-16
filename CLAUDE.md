@@ -185,6 +185,7 @@ Four modes: ModeBranch (broadest), ModeStaged, ModeStagedOnly, ModeUnstaged (nar
 
 - Default mode: ModeBranch on feature branches (broadest), ModeStaged on default branch
 - Default branch is auto-detected via `origin/main`, `origin/master`, then `git symbolic-ref refs/remotes/origin/HEAD`
+- `--base <ref>` / `REVISE_BASE` overrides that for stacked branches (#213): `main.go`'s `applyBase` calls `git.SetBase`, which validates the ref and stores it in a package-level `baseRef` (process-global, like the cwd the git functions already rely on; tests reset it with `SetBase("")` in `t.Cleanup`). With a base, `resolveMergeBase` uses `merge-base <ref> HEAD`, `IsOnDefaultBranch` is just "no commits ahead of that merge-base", and `branchDiff` skips the "default branch behind remote" special case, so an empty committed range shows only the working tree
 - Working tree changes for the same path replace branch diff entries (latest state wins)
 - `IsOnDefaultBranch()` checks if merge-base == HEAD; re-evaluated on every diff refresh so Branch mode appears dynamically after `git checkout -b`
 - Per-mode git functions: `BranchDiff()`, `WorkingTreeDiff()`, `StagedOnlyDiff()`, `UnstagedOnlyDiff()`
