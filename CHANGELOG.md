@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- `--base <ref>` (or `REVISE_BASE`) sets the ref Branch mode diffs against instead of the default branch, so a branch stacked on another feature branch shows only its own changes. Also accepted by `revise diff` (#213)
 - Files with unresolved rebase/merge/cherry-pick conflicts now appear in the file list with a red `U` status. Their diff (working tree vs `HEAD`) shows the conflict markers highlighted under a "Merge conflict" notice, and the status bar shows how many conflicts remain. Staging the file (`S`) marks it resolved; hunk staging and discard are disabled for conflicted files
 
 ### Changed

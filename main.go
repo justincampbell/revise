@@ -51,6 +51,7 @@ func main() {
 	briefFlag := flag.String("brief", "", "Show a markdown file as a context panel above the review")
 	verdictFlag := flag.Bool("verdict", false, "Ask for a verdict on quit; output starts with a `verdict:` line")
 	freshFlag := flag.Bool("fresh", false, "Discard this branch's saved comments on start")
+	baseFlag := flag.String("base", "", "Ref to diff the branch against instead of the default branch (env: REVISE_BASE)")
 	flag.Parse()
 
 	if *helpFlag {
@@ -117,6 +118,8 @@ func main() {
 		fmt.Fprintln(os.Stderr, "Error: not a git repository")
 		os.Exit(1)
 	}
+
+	applyBase(*baseFlag)
 
 	// Subcommands that require a git repo.
 	if len(args) > 0 && args[0] == "diff" {
@@ -323,11 +326,28 @@ func buildFileDiff(filePath string) (*git.Diff, error) {
 	}, nil
 }
 
+// applyBase sets the Branch-mode base from --base, falling back to
+// REVISE_BASE. Exits on a ref that doesn't resolve.
+func applyBase(flagValue string) {
+	ref := flagValue
+	if ref == "" {
+		ref = os.Getenv("REVISE_BASE")
+	}
+	if err := git.SetBase(ref); err != nil {
+		fmt.Fprintf(os.Stderr, "Error: --base: %v\n", err)
+		os.Exit(1)
+	}
+}
+
 func runDiff(args []string) {
 	fs := flag.NewFlagSet("diff", flag.ExitOnError)
 	modeFlag := fs.String("mode", "", "Diff mode: branch, staged, staged-only, unstaged (default: auto-detect)")
 	hunksFlag := fs.Bool("hunks", false, "Print TUI-style hunks (file path header, line-number gutter) instead of unified diff")
+	baseFlag := fs.String("base", "", "Ref to diff the branch against instead of the default branch")
 	_ = fs.Parse(args)
+	if *baseFlag != "" {
+		applyBase(*baseFlag)
+	}
 
 	diff, err := loadDiffForMode(*modeFlag)
 	if err != nil {
@@ -424,7 +444,10 @@ Flags:
                           (approve, request-changes, or none). Approving or
                           requesting changes also clears this branch's saved comments
   --fresh               Discard this branch's saved comments on start
-  --dev                 Auto-restart when the binary is replaced (development)
+  --base <ref>          Diff the branch against <ref> instead of the default branch,
+                          e.g. origin/feature-b for a branch stacked on it
+                          (env: REVISE_BASE)
+  --dev               Auto-restart when the binary is replaced (development)
   --debug               Show a refresh-debug strip with live timings above the status bar
   --no-watch            Disable fsnotify-based refresh (timer-only auto-refresh)
 
@@ -434,6 +457,7 @@ Commands:
                       (default: auto-detect — same as launching the TUI)
                     --hunks  TUI-style output (path header, line-number gutter)
                       instead of unified diff format
+                    --base <ref>  same as the global --base
   setup-cache     Enable git's core.untrackedCache for faster refreshes
   styles          Show file status color matrix
   update [--pre]  Update to the latest version

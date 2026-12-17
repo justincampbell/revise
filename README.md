@@ -35,6 +35,14 @@ revise
 - On a **feature branch**, revise shows all changes compared to the merge base (as if opening a PR).
 - On the **default branch**, it shows staged, unstaged, and untracked changes.
 
+For a branch stacked on another feature branch, pass `--base <ref>` (or set `REVISE_BASE`) to compare against that branch instead of the default branch, so only this branch's own changes show:
+
+```sh
+revise --base origin/feature-b   # same range as git diff origin/feature-b...HEAD
+```
+
+`revise diff --base <ref>` does the same for the plain-text diff.
+
 ### Diff Modes
 
 Cycle through modes with `Tab` / `Shift+Tab`:
