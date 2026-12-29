@@ -78,13 +78,21 @@ type editorFinishedMsg struct {
 	err error
 }
 
+type diffPosition int
+
+const (
+	resetPosition diffPosition = iota
+	keepScroll
+	keepSourceLine
+)
+
 // diffLoadedMsg is sent when an async diff load completes.
 type diffLoadedMsg struct {
 	diff            *git.Diff
 	err             error
 	onDefaultBranch bool
 	noCommits       bool             // true if the repo has no commits at load time
-	fromPoll        bool             // true when triggered by auto-refresh polling
+	position        diffPosition     // how to restore the viewport after loading
 	duration        time.Duration    // time the diff load took (used by --debug overlay)
 	isBranchLoad    bool             // true for ModeBranch loads (carries branchCommits)
 	branchCommits   []git.CommitInfo // commits ahead of merge-base, newest first (Branch mode)
@@ -527,7 +535,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return m, m.loadDiff()
 			case "w":
 				m.hideWhitespace = !m.hideWhitespace
-				return m, m.loadDiff()
+				return m, m.loadDiffWithOptions(keepSourceLine)
 			case "+", "=":
 				m.contextLines = stepContext(m.contextLines, true)
 				return m, m.loadDiff()
@@ -870,7 +878,12 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.fileList.cursor = prevCursor
 			}
 		}
-		if msg.fromPoll {
+		if msg.position == keepSourceLine && found {
+			ref := m.diffView.cursorRef()
+			row := m.diffView.cursor - m.diffView.offset
+			m.syncSelectedFile()
+			m.diffView.restoreLine(ref, row)
+		} else if msg.position == keepScroll {
 			// Preserve scroll position on auto-refresh.
 			savedCursor := m.diffView.cursor
 			savedOffset := m.diffView.offset
@@ -1851,16 +1864,16 @@ func listenFSEvents(w *fswatch.Watcher) tea.Cmd {
 
 // loadDiff returns a command that fetches the diff for the current mode.
 func (m *Model) loadDiff() tea.Cmd {
-	return m.loadDiffWithOptions(false)
+	return m.loadDiffWithOptions(resetPosition)
 }
 
 // loadDiffFromPoll returns a loadDiff command tagged as originating from polling,
 // so the UI can preserve scroll position.
 func (m *Model) loadDiffFromPoll() tea.Cmd {
-	return m.loadDiffWithOptions(true)
+	return m.loadDiffWithOptions(keepScroll)
 }
 
-func (m *Model) loadDiffWithOptions(fromPoll bool) tea.Cmd {
+func (m *Model) loadDiffWithOptions(position diffPosition) tea.Cmd {
 	mode := m.mode
 	ctx := m.contextLines
 	hideWS := m.hideWhitespace
@@ -1893,7 +1906,7 @@ func (m *Model) loadDiffWithOptions(fromPoll bool) tea.Cmd {
 		case ModeUnstaged:
 			diff, err = git.UnstagedOnlyDiffOptions(ctx, hideWS)
 		}
-		return diffLoadedMsg{diff: diff, err: err, onDefaultBranch: onDefault, noCommits: !git.HasCommits(), fromPoll: fromPoll, duration: time.Since(start), isBranchLoad: isBranchLoad, branchCommits: branchCommits}
+		return diffLoadedMsg{diff: diff, err: err, onDefaultBranch: onDefault, noCommits: !git.HasCommits(), position: position, duration: time.Since(start), isBranchLoad: isBranchLoad, branchCommits: branchCommits}
 	}
 }
 

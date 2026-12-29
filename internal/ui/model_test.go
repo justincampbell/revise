@@ -776,7 +776,7 @@ func TestDiffRefresh_AutoPromote_KicksOffReload(t *testing.T) {
 	updated, cmd := m.Update(diffLoadedMsg{
 		diff:            &git.Diff{},
 		onDefaultBranch: false,
-		fromPoll:        true,
+		position:        keepScroll,
 	})
 	m = updated.(Model)
 	require.Equal(t, ModeBranch, m.mode)
@@ -1537,6 +1537,55 @@ func TestDiffReload_ClampsCursorWhenLastFileRemoved(t *testing.T) {
 
 // --- Hide whitespace tests ---
 
+func TestModelW_PreservesSourceLineAndScroll(t *testing.T) {
+	// Run the key's load command outside the user's repository, substituting
+	// deterministic diff data for the result of the Git lookup.
+	t.Chdir(t.TempDir())
+	lines := make([]git.Line, 100)
+	for i := range lines {
+		lines[i] = git.Line{Type: git.LineAdded, Content: "text", NewNum: i + 1}
+	}
+	m := makeModelWithDiff("a.go", lines)
+	m.mode = ModeUnstaged
+	m = sendKey(m, "l")
+	m.diffView.moveCursorDown(60)
+	m.diffView.ensureCursorVisible()
+	require.Positive(t, m.diffView.offset)
+	wantLine := m.diffView.cursorRef().newNum
+	wantRow := m.diffView.cursor - m.diffView.offset
+
+	for _, visible := range [][]git.Line{lines[10:], lines} {
+		updated, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("w")})
+		require.NotNil(t, cmd)
+		msg := cmd().(diffLoadedMsg)
+		msg.diff = makeModelWithDiff("a.go", visible).diff
+		msg.err = nil
+		updated, _ = updated.Update(msg)
+		m = updated.(Model)
+		require.NotNil(t, m.diffView.cursorRef())
+		assert.Equal(t, wantLine, m.diffView.cursorRef().newNum)
+		assert.Equal(t, wantRow, m.diffView.cursor-m.diffView.offset)
+	}
+}
+
+func TestModelW_DoesNotRestoreHiddenLineOrSwitchFiles(t *testing.T) {
+	for _, path := range []string{"a.go", "b.go"} {
+		m := makeModelWithDiff("a.go", []git.Line{{Type: git.LineAdded, NewNum: 61}})
+		lines := []git.Line{{Type: git.LineAdded, NewNum: 1}}
+		if path != "a.go" {
+			lines = append(lines, git.Line{Type: git.LineAdded, NewNum: 61})
+		}
+		updated, _ := m.Update(diffLoadedMsg{
+			diff:     makeModelWithDiff(path, lines).diff,
+			position: keepSourceLine,
+		})
+		view := updated.(Model).diffView
+		require.NotNil(t, view.cursorRef())
+		assert.Equal(t, 1, view.cursorRef().newNum)
+		assert.Zero(t, view.offset)
+	}
+}
+
 func TestModelW_TogglesHideWhitespace(t *testing.T) {
 	m := makeModel("a.go")
 	assert.False(t, m.hideWhitespace)
@@ -1959,7 +2008,7 @@ func TestPollRefresh_PreservesCursorPosition(t *testing.T) {
 	// Simulate a poll-triggered refresh
 	updated, _ := m.Update(diffLoadedMsg{
 		diff:     m.diff,
-		fromPoll: true,
+		position: keepScroll,
 	})
 	m = updated.(Model)
 	assert.Equal(t, savedCursor, m.diffView.cursor, "poll refresh should preserve cursor")

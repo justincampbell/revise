@@ -405,6 +405,24 @@ func (m *diffViewModel) rebuildLinesPreservingCursor() {
 	}
 }
 
+// restoreLine keeps the same source line at the same viewport row when
+// hiding whitespace changes the number of preceding diff lines.
+func (m *diffViewModel) restoreLine(saved *lineRef, row int) {
+	if saved == nil || m.file == nil {
+		return
+	}
+	target := saved.commentKey(m.file.Path)
+	for i, ref := range m.lineRefs {
+		if m.isNavigable(i) && ref.commentKey(m.file.Path) == target {
+			m.cursor = i
+			m.offset = max(0, min(i-row, m.bottomOffset()))
+			m.ensureCursorVisible()
+			return
+		}
+	}
+	// The selected line was hidden. Keep setFile's first navigable line.
+}
+
 // isNavigable reports whether the line at idx can receive the cursor.
 // Only code lines (non-nil, non-comment-display) are navigable.
 func (m diffViewModel) isNavigable(idx int) bool {
