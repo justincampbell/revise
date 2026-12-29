@@ -1568,6 +1568,26 @@ func TestModelW_PreservesSourceLineAndScroll(t *testing.T) {
 	}
 }
 
+func TestModelW_PreservesHunkSourceForSameLineNumber(t *testing.T) {
+	m := makeModelWithDiff("a.go", []git.Line{{Type: git.LineAdded, NewNum: 2, Content: "staged"}})
+	file := &m.diff.Files[0]
+	file.Hunks[0].Source = git.SourceStaged
+	file.Hunks = append(file.Hunks, git.Hunk{
+		Source: git.SourceUnstaged,
+		Header: "@@ -2,1 +2,1 @@",
+		Lines:  []git.Line{{Type: git.LineAdded, NewNum: 2, Content: "unstaged"}},
+	})
+	m.syncSelectedFile()
+	m.diffView.moveCursorDown(1)
+	require.NotNil(t, m.diffView.cursorRef())
+	require.Equal(t, "unstaged", m.diffView.cursorRef().content)
+
+	updated, _ := m.Update(diffLoadedMsg{diff: m.diff, position: keepSourceLine})
+	view := updated.(Model).diffView
+	require.NotNil(t, view.cursorRef())
+	assert.Equal(t, "unstaged", view.cursorRef().content)
+}
+
 func TestModelW_DoesNotRestoreHiddenLineOrSwitchFiles(t *testing.T) {
 	for _, path := range []string{"a.go", "b.go"} {
 		m := makeModelWithDiff("a.go", []git.Line{{Type: git.LineAdded, NewNum: 61}})

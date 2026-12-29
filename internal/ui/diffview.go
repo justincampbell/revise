@@ -20,6 +20,7 @@ type lineRef struct {
 	newNum           int
 	oldNum           int
 	lineType         git.LineType
+	source           git.HunkSource
 	isCommentDisplay bool
 	isBlank          bool   // source line is empty/whitespace-only (paragraph boundary in file review)
 	content          string // plain source text, used for incremental search matching
@@ -336,6 +337,7 @@ func (m *diffViewModel) buildLines() {
 				newNum:   line.NewNum,
 				oldNum:   line.OldNum,
 				lineType: line.Type,
+				source:   hunk.Source,
 				isBlank:  strings.TrimSpace(line.Content) == "",
 				content:  line.Content,
 			}
@@ -413,7 +415,7 @@ func (m *diffViewModel) restoreLine(saved *lineRef, row int) {
 	}
 	target := saved.commentKey(m.file.Path)
 	for i, ref := range m.lineRefs {
-		if m.isNavigable(i) && ref.commentKey(m.file.Path) == target {
+		if m.isNavigable(i) && ref.source == saved.source && ref.commentKey(m.file.Path) == target {
 			m.cursor = i
 			m.offset = max(0, min(i-row, m.bottomOffset()))
 			m.ensureCursorVisible()
