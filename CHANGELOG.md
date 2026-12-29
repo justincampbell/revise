@@ -17,6 +17,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- Toggling whitespace with `w` keeps the selected source line in view when it is still visible (#182)
 - Conflicted files were invisible: `git diff` renders them as combined (`diff --cc`) diffs, which the parser didn't recognize. When one followed a normal file, its conflict lines were also attached to that file as a bogus extra hunk
 
 ## [0.8.0] - 2026-11-10
